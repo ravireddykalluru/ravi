@@ -85,49 +85,113 @@ jobs:
       - name: Install Azure DevOps CLI extension
         run: |
           az extension add --name azure-devops --yes
-          az extension update --name azure-devops
           az extension list --output table
 
-      # 12. Discover Azure Artifacts feed ID
-      - name: Verify Azure Artifacts feed
+      # 12. Discover Azure Artifacts feed
+      - name: Discover Azure Artifacts feed
         id: feed
         env:
           AZURE_DEVOPS_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        shell: bash
         run: |
-          echo "Checking project-scoped Azure Artifacts feeds..."
+          set -euo pipefail
 
-          RESPONSE=$(curl -fsS \
+          ORG="madevop"
+          PROJECT="madevops"
+          FEED_NAME="madevop"
+
+          echo "Checking project-scoped feeds..."
+
+          PROJECT_RESPONSE=$(curl -fsS \
             -u ":${AZURE_DEVOPS_PAT}" \
-            "https://feeds.dev.azure.com/madevop/madevops/_apis/packaging/feeds?api-version=7.1")
+            "https://feeds.dev.azure.com/${ORG}/${PROJECT}/_apis/packaging/feeds?api-version=7.1")
 
-          echo "$RESPONSE" | jq -r \
-            '.value[] | [.name, .id] | @tsv' 
+          echo "Project feed list:"
+          echo "$PROJECT_RESPONSE" | jq -r \
+            '.value[]? | "Name: \(.name) | ID: \(.id)"'
 
-          FEED_ID=$(echo "$RESPONSE" | jq -r \
-            '.value[] | select(.name == "madevop") | .id' | head -n 1)
+          FEED_ID=$(echo "$PROJECT_RESPONSE" | jq -r \
+            --arg name "$FEED_NAME" \
+            '.value[]? | select(.name == $name) | .id' | head -n 1)
+
+          FEED_SCOPE="project"
+
+          # If not found, check organization-scoped feeds
+          if [ -z "$FEED_ID" ]; then
+
+            echo "Feed not found in project scope."
+            echo "Checking organization-scoped feeds..."
+
+            ORG_RESPONSE=$(curl -fsS \
+              -u ":${AZURE_DEVOPS_PAT}" \
+              "https://feeds.dev.azure.com/${ORG}/_apis/packaging/feeds?api-version=7.1")
+
+            echo "Organization feed list:"
+            echo "$ORG_RESPONSE" | jq -r \
+              '.value[]? | "Name: \(.name) | ID: \(.id)"'
+
+            FEED_ID=$(echo "$ORG_RESPONSE" | jq -r \
+              --arg name "$FEED_NAME" \
+              '.value[]? | select(.name == $name) | .id' | head -n 1)
+
+            FEED_SCOPE="organization"
+          fi
 
           if [ -z "$FEED_ID" ] || [ "$FEED_ID" = "null" ]; then
-            echo "ERROR: Feed 'madevop' was not found in project 'madevops'."
-            echo "Check feed scope, name and PAT permissions."
+            echo "ERROR: Feed '${FEED_NAME}' was not found."
+            echo "Check the feed name, PAT permissions and feed visibility."
             exit 1
           fi
 
-          echo "Feed found successfully."
-          echo "Feed ID: $FEED_ID"
+          echo "Feed successfully discovered."
+          echo "Feed ID: ${FEED_ID}"
+          echo "Feed scope: ${FEED_SCOPE}"
 
-          echo "feed_id=$FEED_ID" >> "$GITHUB_OUTPUT"
+          echo "feed_id=${FEED_ID}" >> "$GITHUB_OUTPUT"
+          echo "feed_scope=${FEED_SCOPE}" >> "$GITHUB_OUTPUT"
 
       # 13. Publish TAR to Azure DevOps Universal Packages
       - name: Publish to Azure Artifacts
         env:
           AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        shell: bash
         run: |
-          az artifacts universal publish \
-            --organization "https://dev.azure.com/madevop" \
-            --project "madevops" \
-            --scope project \
-            --feed "${{ steps.feed.outputs.feed_id }}" \
-            --name "mortgage-application" \
-            --version "1.0.${{ github.run_number }}" \
-            --description "MortgageApplication package from GitHub Actions" \
-            --path "azure-package"
+
+          FEED_ID="${{ steps.feed.outputs.feed_id }}"
+          FEED_SCOPE="${{ steps.feed.outputs.feed_scope }}"
+
+          echo "Publishing MortgageApplication package..."
+          echo "Feed ID: ${FEED_ID}"
+          echo "Feed scope: ${FEED_SCOPE}"
+
+          if [ "$FEED_SCOPE" = "project" ]; then
+
+            az artifacts universal publish \
+              --organization "https://dev.azure.com/madevop" \
+              --project "madevops" \
+              --scope project \
+              --feed "${FEED_ID}" \
+              --name "mortgage-application" \
+              --version "1.0.${{ github.run_number }}" \
+              --description "MortgageApplication package from GitHub Actions" \
+              --path "azure-package"
+
+          else
+
+            az artifacts universal publish \
+              --organization "https://dev.azure.com/madevop" \
+              --scope organization \
+              --feed "${FEED_ID}" \
+              --name "mortgage-application" \
+              --version "1.0.${{ github.run_number }}" \
+              --description "MortgageApplication package from GitHub Actions" \
+              --path "azure-package"
+
+          fi
+
+      # 14. Publishing completion
+      - name: Publishing completed
+        run: |
+          echo "MortgageApplication package publishing completed."
+          echo "Package: mortgage-application"
+          echo "Version: 1.0.${{ github.run_number }}"
