@@ -1,12 +1,9 @@
 
-name: MortgageApplication TAR Build
+name: MortgageApplication Java Build
 
-# Workflow triggers
 on:
-  # Manual execution
   workflow_dispatch:
 
-  # Automatic execution when application source changes
   push:
     branches:
       - main
@@ -14,91 +11,52 @@ on:
       - 'MortgageApplication/**'
       - '.github/workflows/build.yml'
 
-# Permissions
-permissions:
-  contents: read
-  actions: write
-
 jobs:
-
   build:
-    name: Build and Package MortgageApplication
-
+    name: Compile and Package Java Application
     runs-on: ubuntu-latest
 
     steps:
 
-      # ------------------------------------------------
-      # Step 1: Checkout GitHub repository
-      # ------------------------------------------------
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      # ------------------------------------------------
-      # Step 2: Validate application directory
-      # ------------------------------------------------
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check Java and Maven
+        run: |
+          java -version
+          mvn -version
+
       - name: Validate application directory
-        shell: bash
         run: |
-          set -e
+          test -d MortgageApplication
+          test -f MortgageApplication/pom.xml
 
-          if [ ! -d "MortgageApplication" ]; then
-            echo "ERROR: MortgageApplication directory not found"
-            exit 1
-          fi
-
-          if [ -z "$(find MortgageApplication -type f -print -quit)" ]; then
-            echo "ERROR: MortgageApplication directory is empty"
-            exit 1
-          fi
-
-          echo "Application directory validated"
-
-      # ------------------------------------------------
-      # Step 3: Display application files
-      # ------------------------------------------------
-      - name: List application files
+      - name: Compile Java application
+        working-directory: MortgageApplication
         run: |
-          echo "Application source files:"
-          find MortgageApplication -type f -print
+          mvn clean package
 
-      # ------------------------------------------------
-      # Step 4: Create TAR package
-      # ------------------------------------------------
+      - name: Run Java application
+        run: |
+          java -cp MortgageApplication/target/classes \
+            com.mortgage.MortgageApplication
+
       - name: Create TAR package
-        shell: bash
         run: |
-          set -e
-
           tar -cvf MortgageApplication.tar MortgageApplication/
 
-          echo "TAR package created"
-
-      # ------------------------------------------------
-      # Step 5: Validate TAR package
-      # ------------------------------------------------
       - name: Validate TAR package
-        shell: bash
         run: |
-          set -e
-
-          if [ ! -f "MortgageApplication.tar" ]; then
-            echo "ERROR: TAR package was not created"
-            exit 1
-          fi
-
           tar -tf MortgageApplication.tar
-
           tar -tf MortgageApplication.tar > /dev/null
-
           echo "TAR validation successful"
 
-          echo "Package size:"
-          du -h MortgageApplication.tar
-
-      # ------------------------------------------------
-      # Step 6: Upload TAR to GitHub Actions
-      # ------------------------------------------------
       - name: Upload TAR artifact
         uses: actions/upload-artifact@v4
         with:
