@@ -9,7 +9,7 @@ on:
       - main
     paths:
       - 'MortgageApplication/**'
-      - '.github/workflows/build.yml'
+      - '.github/workflows/build-publish.yml'
 
 jobs:
   build-and-publish:
@@ -85,19 +85,39 @@ jobs:
       - name: Install Azure DevOps CLI extension
         run: |
           az extension add --name azure-devops --yes
+          az extension update --name azure-devops
+          az extension list --output table
 
-      # 12. verify 
+      # 12. Discover Azure Artifacts feed ID
       - name: Verify Azure Artifacts feed
+        id: feed
         env:
-          AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+          AZURE_DEVOPS_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
         run: |
-          echo "Checking project-scoped feeds..."
-          az artifacts feed list \
-            --organization "https://dev.azure.com/madevop" \
-            --project "madevops" \
-            --output table
+          echo "Checking project-scoped Azure Artifacts feeds..."
 
-      # 13. Publish TAR to Azure DevOps Artifacts
+          RESPONSE=$(curl -fsS \
+            -u ":${AZURE_DEVOPS_PAT}" \
+            "https://feeds.dev.azure.com/madevop/madevops/_apis/packaging/feeds?api-version=7.1")
+
+          echo "$RESPONSE" | jq -r \
+            '.value[] | [.name, .id] | @tsv' 
+
+          FEED_ID=$(echo "$RESPONSE" | jq -r \
+            '.value[] | select(.name == "madevop") | .id' | head -n 1)
+
+          if [ -z "$FEED_ID" ] || [ "$FEED_ID" = "null" ]; then
+            echo "ERROR: Feed 'madevop' was not found in project 'madevops'."
+            echo "Check feed scope, name and PAT permissions."
+            exit 1
+          fi
+
+          echo "Feed found successfully."
+          echo "Feed ID: $FEED_ID"
+
+          echo "feed_id=$FEED_ID" >> "$GITHUB_OUTPUT"
+
+      # 13. Publish TAR to Azure DevOps Universal Packages
       - name: Publish to Azure Artifacts
         env:
           AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
@@ -106,7 +126,7 @@ jobs:
             --organization "https://dev.azure.com/madevop" \
             --project "madevops" \
             --scope project \
-            --feed "madevop" \
+            --feed "${{ steps.feed.outputs.feed_id }}" \
             --name "mortgage-application" \
             --version "1.0.${{ github.run_number }}" \
             --description "MortgageApplication package from GitHub Actions" \
