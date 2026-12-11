@@ -1,5 +1,5 @@
 
-name: MortgageApplication Java Build
+name: MortgageApplication Build and Publish
 
 on:
   workflow_dispatch:
@@ -12,55 +12,91 @@ on:
       - '.github/workflows/build.yml'
 
 jobs:
-  build:
-    name: Compile and Package Java Application
+  build-and-publish:
+    name: Build, Package and Publish
     runs-on: ubuntu-latest
 
     steps:
 
+      # 1. Checkout GitHub repository
       - name: Checkout source code
         uses: actions/checkout@v4
 
+      # 2. Configure Java 17
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Verify Java and Maven
       - name: Check Java and Maven
         run: |
           java -version
           mvn -version
 
+      # 4. Validate application directory
       - name: Validate application directory
         run: |
           test -d MortgageApplication
           test -f MortgageApplication/pom.xml
 
+      # 5. Compile and package Java application
       - name: Compile Java application
         working-directory: MortgageApplication
         run: |
           mvn clean package
 
+      # 6. Execute Java application
       - name: Run Java application
         run: |
           java -cp MortgageApplication/target/classes \
             com.mortgage.MortgageApplication
 
+      # 7. Create TAR package
       - name: Create TAR package
         run: |
           tar -cvf MortgageApplication.tar MortgageApplication/
 
+      # 8. Validate TAR package
       - name: Validate TAR package
         run: |
           tar -tf MortgageApplication.tar
           tar -tf MortgageApplication.tar > /dev/null
           echo "TAR validation successful"
 
-      - name: Upload TAR artifact
+      # 9. Upload TAR to GitHub Actions
+      - name: Upload GitHub artifact
         uses: actions/upload-artifact@v4
         with:
           name: MortgageApplication-${{ github.run_number }}
           path: MortgageApplication.tar
           if-no-files-found: error
           retention-days: 30
+
+      # 10. Prepare Azure Artifacts package directory
+      - name: Prepare Azure package
+        run: |
+          mkdir -p azure-package
+          cp MortgageApplication.tar azure-package/
+          ls -lh azure-package/
+
+      # 11. Install Azure DevOps CLI extension
+      - name: Install Azure DevOps CLI extension
+        run: |
+          az extension add --name azure-devops --yes
+
+      # 12. Publish TAR to Azure DevOps Artifacts
+      - name: Publish to Azure Artifacts
+        env:
+          AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          az artifacts universal publish \
+            --organization "https://dev.azure.com/madevop" \
+            --project "madevops" \
+            --scope project \
+            --feed "madevop" \
+            --name "mortgage-application" \
+            --version "1.0.${{ github.run_number }}" \
+            --description "MortgageApplication package from GitHub Actions" \
+            --path "azure-package"
