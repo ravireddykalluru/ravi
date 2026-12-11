@@ -1,52 +1,105 @@
 
-name: MortgageApplication Build
+name: MortgageApplication TAR Build
 
+# Workflow triggers
 on:
+  # Manual execution
   workflow_dispatch:
+
+  # Automatic execution when application source changes
   push:
     branches:
       - main
+    paths:
+      - 'MortgageApplication/**'
+      - '.github/workflows/build.yml'
+
+# Permissions
+permissions:
+  contents: read
+  actions: write
 
 jobs:
+
   build:
-    name: Build MortgageApplication
+    name: Build and Package MortgageApplication
+
     runs-on: ubuntu-latest
 
     steps:
-      # Step 1: Checkout source repository
-      - name: Checkout repository
+
+      # ------------------------------------------------
+      # Step 1: Checkout GitHub repository
+      # ------------------------------------------------
+      - name: Checkout source code
         uses: actions/checkout@v4
 
-      # Step 2: Set up application directory
-      - name: Prepare application files
+      # ------------------------------------------------
+      # Step 2: Validate application directory
+      # ------------------------------------------------
+      - name: Validate application directory
+        shell: bash
         run: |
-          mkdir -p MortgageApplication
+          set -e
 
-          echo "Mortgage Application" > MortgageApplication/readme.txt
-          echo "application.name=MortgageApplication" > MortgageApplication/application.properties
-          echo "Build Number: $GITHUB_RUN_NUMBER" > MortgageApplication/build-info.txt
+          if [ ! -d "MortgageApplication" ]; then
+            echo "ERROR: MortgageApplication directory not found"
+            exit 1
+          fi
 
-      # Step 3: Create TAR package
+          if [ -z "$(find MortgageApplication -type f -print -quit)" ]; then
+            echo "ERROR: MortgageApplication directory is empty"
+            exit 1
+          fi
+
+          echo "Application directory validated"
+
+      # ------------------------------------------------
+      # Step 3: Display application files
+      # ------------------------------------------------
+      - name: List application files
+        run: |
+          echo "Application source files:"
+          find MortgageApplication -type f -print
+
+      # ------------------------------------------------
+      # Step 4: Create TAR package
+      # ------------------------------------------------
       - name: Create TAR package
+        shell: bash
         run: |
+          set -e
+
           tar -cvf MortgageApplication.tar MortgageApplication/
 
-      # Step 4: Validate TAR package
-      - name: Validate TAR package
-        run: |
-          echo "Checking TAR package..."
+          echo "TAR package created"
 
-          if [ ! -f MortgageApplication.tar ]; then
-            echo "ERROR: TAR package not found"
+      # ------------------------------------------------
+      # Step 5: Validate TAR package
+      # ------------------------------------------------
+      - name: Validate TAR package
+        shell: bash
+        run: |
+          set -e
+
+          if [ ! -f "MortgageApplication.tar" ]; then
+            echo "ERROR: TAR package was not created"
             exit 1
           fi
 
           tar -tf MortgageApplication.tar
 
-          echo "TAR package created successfully"
+          tar -tf MortgageApplication.tar > /dev/null
 
-      # Step 5: Upload build artifact to GitHub
-      - name: Upload build artifact
+          echo "TAR validation successful"
+
+          echo "Package size:"
+          du -h MortgageApplication.tar
+
+      # ------------------------------------------------
+      # Step 6: Upload TAR to GitHub Actions
+      # ------------------------------------------------
+      - name: Upload TAR artifact
         uses: actions/upload-artifact@v4
         with:
           name: MortgageApplication-${{ github.run_number }}
