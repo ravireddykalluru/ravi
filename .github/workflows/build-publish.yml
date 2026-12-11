@@ -1,0 +1,55 @@
+
+name: MortgageApplication Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    name: Build MortgageApplication
+    runs-on: ubuntu-latest
+
+    steps:
+      # Step 1: Checkout source repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 2: Set up application directory
+      - name: Prepare application files
+        run: |
+          mkdir -p MortgageApplication
+
+          echo "Mortgage Application" > MortgageApplication/readme.txt
+          echo "application.name=MortgageApplication" > MortgageApplication/application.properties
+          echo "Build Number: $GITHUB_RUN_NUMBER" > MortgageApplication/build-info.txt
+
+      # Step 3: Create TAR package
+      - name: Create TAR package
+        run: |
+          tar -cvf MortgageApplication.tar MortgageApplication/
+
+      # Step 4: Validate TAR package
+      - name: Validate TAR package
+        run: |
+          echo "Checking TAR package..."
+
+          if [ ! -f MortgageApplication.tar ]; then
+            echo "ERROR: TAR package not found"
+            exit 1
+          fi
+
+          tar -tf MortgageApplication.tar
+
+          echo "TAR package created successfully"
+
+      # Step 5: Upload build artifact to GitHub
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MortgageApplication-${{ github.run_number }}
+          path: MortgageApplication.tar
+          if-no-files-found: error
+          retention-days: 30
