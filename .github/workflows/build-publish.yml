@@ -86,7 +86,18 @@ jobs:
         run: |
           az extension add --name azure-devops --yes
 
-      # 12. Publish TAR to Azure DevOps Artifacts
+      # 12. verify 
+      - name: Verify Azure Artifacts feed
+        env:
+          AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          echo "Checking project-scoped feeds..."
+          az artifacts feed list \
+            --organization "https://dev.azure.com/madevop" \
+            --project "madevops" \
+            --output table
+
+      # 13. Publish TAR to Azure DevOps Artifacts
       - name: Publish to Azure Artifacts
         env:
           AZURE_DEVOPS_EXT_PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
